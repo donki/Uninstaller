@@ -39,7 +39,8 @@ public sealed class SocMenu
         var item = Style(new XamlControls.MenuFlyoutItem(), label, enabled);
         item.Icon = Glyph(glyph, danger);
         // La accion, cuando el menu ya se ha cerrado (puede abrir un dialogo o cerrar la ventana).
-        item.Click += (_, _) => Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() => action());
+        // Envuelta en CrashGuard: un error dentro de TryEnqueue cerraria la app (0xc000027b) sin pasar por el gestor.
+        item.Click += (_, _) => SocShared.CrashGuard.TryEnqueueGuarded(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), action, "Menu: " + label);
         return item;
     }
 

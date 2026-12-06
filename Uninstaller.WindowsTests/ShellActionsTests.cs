@@ -25,7 +25,21 @@ public sealed class ShellActionsTests : IDisposable
         WinUIHost.Ensure();
         _icons = Path.Combine(_dir, "icons");
         ShellActions.IconDir = _icons;
-        ShellActions.StartProcess = info => { _started.Add(info); return null; };
+        ShellActions.StartProcess = info => { lock (_started) _started.Add(info); return null; };
+    }
+
+    /// <summary>Lo arrancado hasta ahora, esperando a que haya al menos <paramref name="count"/> (se arranca en otro hilo).</summary>
+    private List<ProcessStartInfo> Started(int count)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            lock (_started)
+                if (_started.Count >= count)
+                    return [.. _started];
+            Thread.Sleep(10);
+        }
+        lock (_started)
+            return [.. _started];
     }
 
     public void Dispose()
@@ -75,12 +89,69 @@ public sealed class ShellActionsTests : IDisposable
     {
         var file = NewFile("a.txt");
         _shell.RevealInExplorer(_dir);
+        var first = Started(1);
         _shell.RevealInExplorer(file);
+        var started = Started(2);
 
-        Assert.Equal(2, _started.Count);
-        Assert.All(_started, s => { Assert.Equal("explorer.exe", s.FileName); Assert.True(s.UseShellExecute); });
-        Assert.Equal($"\"{_dir}\"", _started[0].Arguments);
-        Assert.Equal($"/select,\"{file}\"", _started[1].Arguments);
+        Assert.Single(first);
+        Assert.Equal(2, started.Count);
+        Assert.All(started, s => { Assert.Equal("explorer.exe", s.FileName); Assert.True(s.UseShellExecute); });
+        Assert.Equal($"\"{_dir}\"", started[0].Arguments);
+        Assert.Equal($"/select,\"{file}\"", started[1].Arguments);
+
+        // Si no se pudiera arrancar, se registra y no sale nada (no hay a quien avisar).
+        var marker = "explorer-" + Guid.NewGuid().ToString("N");
+        ShellActions.StartProcess = _ => throw new InvalidOperationException(marker);
+        _shell.RevealInExplorer(_dir);
+        for (var i = 0; i < 200 && !CrashLog().Contains(marker); i++)
+            Thread.Sleep(10);
+        Assert.Contains("RevealInExplorer", CrashLog());
+    }
+
+    private static string CrashLog()
+    {
+        try
+        {
+            using var stream = new FileStream(SocShared.CrashGuard.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return new StreamReader(stream).ReadToEnd();
+        }
+        catch (IOException) { return ""; }
+    }
+
+    [Fact]
+    public void Lo_que_pide_elevacion_se_arranca_fuera_del_hilo_de_la_interfaz_y_sin_esperar()
+    {
+        // En el hilo de XAML de verdad: la llamada vuelve enseguida aunque el arranque (el control de
+        // cuentas) tarde, y el arranque va en otro hilo STA. Si ShellExecuteEx esperase al control de
+        // cuentas en el hilo de la interfaz, su bucle de mensajes haria que WinUI cerrara la app
+        // (STOWED_EXCEPTION_8000ffff, CXcpDispatcher::CheckReentrancy).
+        using var release = new ManualResetEventSlim();
+        int? startedOn = null;
+        ApartmentState? apartment = null;
+        var (task, uiThread, returnedAt) = WinUIHost.Run(() =>
+        {
+            var watch = Stopwatch.StartNew();
+            var t = ShellActions.StartOffUiThreadAsync(new ProcessStartInfo("x.exe"), _ =>
+            {
+                startedOn = Environment.CurrentManagedThreadId;
+                apartment = Thread.CurrentThread.GetApartmentState();
+                release.Wait(TimeSpan.FromSeconds(10));
+                return null;
+            });
+            return (t, Environment.CurrentManagedThreadId, watch.ElapsedMilliseconds);
+        });
+        Assert.True(returnedAt < 1000);
+        Assert.False(task.IsCompleted);
+        Assert.Equal(1, WinUIHost.Run(() => 1));   // la interfaz sigue atendiendo mientras tanto
+        release.Set();
+        Assert.Null(task.GetAwaiter().GetResult());
+        Assert.NotEqual(uiThread, startedOn);
+        Assert.Equal(ApartmentState.STA, apartment);
+
+        // Un error al arrancar (p. ej. «no» en el control de cuentas) llega a quien espera.
+        ShellActions.StartProcess = _ => throw new System.ComponentModel.Win32Exception(1223);
+        var refused = Assert.Throws<System.ComponentModel.Win32Exception>(() => ShellActions.StartOffUiThreadAsync(new ProcessStartInfo("x.exe")).GetAwaiter().GetResult());
+        Assert.Equal(1223, refused.NativeErrorCode);
     }
 
     [Fact]

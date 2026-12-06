@@ -77,6 +77,7 @@
     <Compile Include="..\Services\UninstallRegistry.cs" Link="App\Services\UninstallRegistry.cs" />
     <Compile Include="..\Services\UninstallCommands.cs" Link="App\Services\UninstallCommands.cs" />
     <Compile Include="..\Models\InstalledApp.cs" Link="App\Models\InstalledApp.cs" />
+    <Compile Include="..\..\Shared\CrashGuard.cs" Link="Shared\CrashGuard.cs" />
   </ItemGroup>
 
 </Project>

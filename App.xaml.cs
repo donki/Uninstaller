@@ -48,7 +48,7 @@ public partial class App : Application
                 Platforms.Windows.TrayIcon.Current = _tray;
                 // «--tray» (arranque con Windows): escondida en la bandeja desde el principio.
                 if (Environment.GetCommandLineArgs().Contains("--tray"))
-                    native.DispatcherQueue.TryEnqueue(() => _tray.HideToTray());
+                    SocShared.CrashGuard.TryEnqueueGuarded(native.DispatcherQueue, () => _tray.HideToTray(), "--tray");
                 // Sin paquete (exe suelto o lanzador): identidad para la barra de tareas y anclaje al lanzador.
                 if (!IsPackaged())
                     Platforms.Windows.TaskbarIdentity.Apply(hwnd, "sOCratic.sOCUninstaller", "sOC Uninstaller", Environment.GetEnvironmentVariable("SOC_LAUNCHER"));

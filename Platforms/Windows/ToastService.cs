@@ -13,5 +13,5 @@ public class ToastService : IToastService
     public static event Action<string>? ToastRequested;
 
     public void Show(string message) =>
-        MainThread.BeginInvokeOnMainThread(() => ToastRequested?.Invoke(message));
+        SocShared.CrashGuard.BeginInvokeOnMainThread(() => ToastRequested?.Invoke(message), "ToastService.Show");
 }

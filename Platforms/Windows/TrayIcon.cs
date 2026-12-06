@@ -113,23 +113,23 @@ public sealed class TrayIcon
         host.AppWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(p.X, p.Y, 1, 1));
 
         var menu = BuildMenu(dark);
-        menu.Closed += (_, _) => host.DispatcherQueue.TryEnqueue(() =>
+        menu.Closed += (_, _) => SocShared.CrashGuard.TryEnqueueGuarded(host.DispatcherQueue, () =>
         {
             if (ReferenceEquals(_menuHost, host))
                 CloseMenuHost();
-        });
+        }, "TrayIcon: menu cerrado");
         // Al pinchar fuera la ventana auxiliar pierde el primer plano: se cierra el menu, salvo
         // que el primer plano siga siendo nuestro (el propio menu).
         host.Activated += (_, e) =>
         {
             if (e.WindowActivationState != Xaml.WindowActivationState.Deactivated)
                 return;
-            host.DispatcherQueue.TryEnqueue(() =>
+            SocShared.CrashGuard.TryEnqueueGuarded(host.DispatcherQueue, () =>
             {
                 GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
                 if (pid != (uint)Environment.ProcessId && menu.IsOpen)
                     menu.Hide();
-            });
+            }, "TrayIcon: menu sin foco");
         };
 
         // El menu necesita la ventana ya cargada (XamlRoot) para abrirse.

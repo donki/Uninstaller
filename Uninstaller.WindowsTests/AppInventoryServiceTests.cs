@@ -91,8 +91,30 @@ public sealed class AppInventoryServiceTests : IDisposable
         await service.GetInstalledAppsAsync(false);
 
         // El desinstalador (aqui, uno que no hace nada) termina y la clave ya no esta: desinstalado.
+        // Se arranca en un hilo STA propio, nunca en el que llama (en la app, el de la interfaz: el
+        // control de cuentas haria que WinUI cerrara la app por reentrada).
         Registry.CurrentUser.DeleteSubKeyTree(_keys + @"\Quitado");
-        Assert.True(await service.UninstallAsync("win32:Quitado", unattended: false));
+        var caller = Environment.CurrentManagedThreadId;
+        int? startedOn = null;
+        ApartmentState? apartment = null;
+        var start = AppInventoryService.StartUninstaller;
+        AppInventoryService.StartUninstaller = info =>
+        {
+            startedOn = Environment.CurrentManagedThreadId;
+            apartment = Thread.CurrentThread.GetApartmentState();
+            return start(info);
+        };
+        try
+        {
+            Assert.True(await service.UninstallAsync("win32:Quitado", unattended: false));
+        }
+        finally
+        {
+            AppInventoryService.StartUninstaller = start;
+        }
+        Assert.NotNull(startedOn);
+        Assert.NotEqual(caller, startedOn);
+        Assert.Equal(ApartmentState.STA, apartment);
 
         // La clave sigue ahi pasados los reintentos: no desinstalado.
         Assert.False(await service.UninstallAsync("win32:Terco", unattended: true));

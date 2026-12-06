@@ -12,6 +12,33 @@ public class ShellActions : IShellActions
     /// <summary>Arranca procesos (el Explorador, el cmd elevado); las pruebas lo cambian para no abrir nada.</summary>
     internal static Func<ProcessStartInfo, Process?> StartProcess { get; set; } = Process.Start;
 
+    /// <summary>
+    /// Arranca el proceso en un hilo STA propio y devuelve sin esperar en el hilo de la interfaz.
+    /// </summary>
+    /// <remarks>
+    /// ShellExecuteEx (Process.Start con UseShellExecute), cuando el programa pide elevacion, espera
+    /// al control de cuentas con un bucle de mensajes propio (AicLaunchAdminProcess /
+    /// AicpMsgWaitForCompletion). Si eso pasa en el hilo de la interfaz, ese bucle le entrega a WinUI
+    /// mensajes (p. ej. soltar la tecla Intro con la que se confirmo) mientras WinUI aun esta dentro
+    /// de un evento, y WinUI cierra el proceso: STOWED_EXCEPTION_8000ffff en
+    /// CXcpDispatcher::CheckReentrancy (el 20 % de cierres de la version 2026.10.29.2 en la Store).
+    /// Por eso todo lo que puede pedir elevacion se arranca aqui.
+    /// </remarks>
+    internal static Task<Process?> StartOffUiThreadAsync(ProcessStartInfo info, Func<ProcessStartInfo, Process?>? start = null)
+    {
+        start ??= StartProcess;
+        var done = new TaskCompletionSource<Process?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { done.SetResult(start(info)); }
+            catch (Exception ex) { done.SetException(ex); }
+        })
+        { IsBackground = true, Name = "ShellExecute" };
+        thread.SetApartmentState(ApartmentState.STA);   // el shell lo quiere STA
+        thread.Start();
+        return done.Task;
+    }
+
     public IReadOnlyList<DriveEntry> GetDrives()
     {
         var list = new List<DriveEntry>();
@@ -38,7 +65,9 @@ public class ShellActions : IShellActions
             ? new ProcessStartInfo("explorer.exe", $"\"{path}\"")
             : new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"");
         info.UseShellExecute = true;
-        StartProcess(info);
+        // Fuera del hilo de la interfaz (ver StartOffUiThreadAsync); si fallara, queda registrado.
+        _ = StartOffUiThreadAsync(info).ContinueWith(t => SocShared.CrashGuard.Log(t.Exception, "RevealInExplorer"),
+            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
     /// <summary>SHFileOperation con FOF_ALLOWUNDO: a la papelera, como desde el Explorador.</summary>
@@ -206,7 +235,7 @@ public class ShellActions : IShellActions
                 Verb = "runas",                       // UAC
                 WindowStyle = ProcessWindowStyle.Hidden,
             };
-            using var process = StartProcess(info);
+            using var process = await StartOffUiThreadAsync(info);   // pide elevacion: fuera del hilo de la interfaz
             if (process is null)
                 return false;
             await process.WaitForExitAsync();

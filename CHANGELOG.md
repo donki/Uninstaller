@@ -2,6 +2,38 @@
 
 Todas las versiones siguen el esquema de fecha `AAAA.MM.DD.NN` (constitucion 11).
 
+## 2026.12.06.00 — Windows: la aplicación ya no se cierra al desinstalar
+
+`versionCode`: 2026120600 · Windows `2026.12.6.0` (MSIX `2026.12.600.0`)
+
+- **Corregido (Windows): la aplicación se cerraba de golpe al desinstalar un programa** (tasa de
+  cierres del 20 % en la Store el último mes: 22 cierres en 10 equipos, todos
+  `STOWED_EXCEPTION_8000ffff_Microsoft.UI.Xaml.dll!CXcpDispatcher::CheckReentrancy`). La pila de
+  Partner Center lo dice: el desinstalador se arrancaba (`Process.Start`, ShellExecuteEx) en el
+  hilo de la interfaz; como casi todos piden permisos de administrador, Windows se queda esperando
+  al control de cuentas con un bucle de mensajes propio (`AicLaunchAdminProcess`), y ese bucle le
+  pasaba a WinUI la tecla que se soltaba (la Intro con la que se había confirmado) mientras WinUI
+  aún estaba dentro del evento anterior: WinUI lo trata como una reentrada y cierra el proceso.
+  Ahora el desinstalador, el script de «arreglar permisos» (que también pide elevación) y el
+  Explorador se arrancan en un hilo aparte y la interfaz no espera.
+- **Corregido (Windows): un error dentro de algo encolado al hilo de la interfaz cerraba la
+  aplicación de golpe** (código 0xc000027b, sin aviso y sin registro). Lo que se encola con
+  `Dispatcher.Dispatch`, los temporizadores o la cola de WinUI no pasa por el gestor global de
+  excepciones (General §6.12): WinUI cierra el proceso antes. Ahora el gestor común
+  (`Mobile/Shared/CrashGuard.cs`) envuelve todos los despachos de MAUI, y los sitios de la app que
+  encolan directamente en WinUI (acciones de los menús, menú de la bandeja, arranque en la bandeja,
+  avisos) van envueltos a mano: el error se registra, se avisa y la aplicación sigue.
+- Pruebas: 398 (8 nuevas en `Uninstaller.WindowsTests` sobre la cola de WinUI de verdad: errores en
+  `Dispatch`, `DispatchDelayed`, un temporizador, `TryEnqueue` y `MainThread`, el registro sin
+  mensajes, y que lo que pide elevación se arranca en otro hilo STA sin parar la interfaz). Comprobado también en la app: con errores
+  forzados en el arranque se registran y la ventana sigue abierta.
+
+### English
+- Fixed (Windows): the app closed when uninstalling a program that asks for administrator rights
+  (the UAC wait ran a message loop on the UI thread and WinUI aborted on re-entrancy).
+- Fixed (Windows): an error inside work queued to the UI thread closed the app instantly. It is now
+  logged and reported, and the app keeps running.
+
 ## 2026.11.25.00 — Carpetas sin permiso a la vista y pruebas de toda la app
 
 `versionCode`: 2026112500 · Windows `2026.11.25.0` (MSIX `2026.11.2500.0`)

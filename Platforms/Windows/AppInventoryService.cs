@@ -169,6 +169,9 @@ public class AppInventoryService : IAppInventoryService
     /// <summary>Cada cuanto se mira si la clave ya no esta (20 veces); las pruebas lo acortan.</summary>
     internal static TimeSpan UninstallPoll { get; set; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>Arranca el desinstalador; las pruebas lo cambian para ver desde que hilo se hace.</summary>
+    internal static Func<ProcessStartInfo, Process?> StartUninstaller { get; set; } = Process.Start;
+
     private static async Task<bool> RunUninstallerAsync(Win32Entry entry, bool unattended)
     {
         var (file, arguments) = UninstallCommand(entry, unattended);
@@ -179,7 +182,9 @@ public class AppInventoryService : IAppInventoryService
             Arguments = arguments,
             UseShellExecute = true,   // asi el desinstalador pide elevacion si su manifiesto la exige
         };
-        using (var process = Process.Start(info))
+        // Casi todos los desinstaladores piden elevacion: ShellExecuteEx fuera del hilo de la interfaz
+        // (si no, el control de cuentas hace que WinUI cierre la app; ver ShellActions.StartOffUiThreadAsync).
+        using (var process = await ShellActions.StartOffUiThreadAsync(info, StartUninstaller))
         {
             if (process is not null)
                 await process.WaitForExitAsync();
