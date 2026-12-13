@@ -2,6 +2,20 @@
 
 Todas las versiones siguen el esquema de fecha `AAAA.MM.DD.NN` (constitucion 11).
 
+## 2026.12.13.00 — Android: código más pequeño (R8) y móviles de 32 bits
+
+`versionCode`: 2026121300 · solo Android
+
+- **Código DEX reducido con R8** (aviso de Google Play del 2026-12-10: toda app con más de 10 MB de
+  DEX sin optimizar tiene que optimizarlo antes del 15-2-2027). `AndroidLinkTool=r8` en Release, con
+  las reglas propias en `Platforms/Android/proguard.cfg`. El DEX pasa de 15,6 MB a 8,2 MB, por debajo
+  del límite de 10 MB. Probada entera en un móvil real con Android 16 (lista, ordenar, buscar, apps
+  del sistema, desinstalar hasta el diálogo de Android, Ajustes, cambio de idioma y Acerca de): sin
+  cierres.
+- **Móviles de 32 bits**: el paquete lleva también `armeabi-v7a`. Con .NET 10 solo iban arm64 y x64,
+  y en un Android de 32 bits Play dejaba pulsar «Instalar» pero la descarga fallaba.
+- Incluye los arreglos de Windows de la 2026.12.06.00, que no llegó a subirse a Play.
+
 ## 2026.12.06.00 — Windows: la aplicación ya no se cierra al desinstalar
 
 `versionCode`: 2026120600 · Windows `2026.12.6.0` (MSIX `2026.12.600.0`)

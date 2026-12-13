@@ -21,8 +21,8 @@
     <ApplicationId>com.socratic.uninstaller</ApplicationId>
 
     <!-- Versions (constitucion 11 / A.4: ambos valores en sincronia) -->
-    <ApplicationDisplayVersion>2026.12.06.00</ApplicationDisplayVersion>
-    <ApplicationVersion>2026120600</ApplicationVersion>
+    <ApplicationDisplayVersion>2026.12.13.00</ApplicationDisplayVersion>
+    <ApplicationVersion>2026121300</ApplicationVersion>
 
     <!-- Accept Android SDK Licenses -->
     <AcceptAndroidSDKLicenses>true</AcceptAndroidSDKLicenses>
@@ -44,6 +44,8 @@
     <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
 
     <!-- Android specific -->
+    <!-- Tambien 32 bits: sin esto .NET 10 solo mete arm64/x64 y los moviles de 32 bits no descargan. -->
+    <RuntimeIdentifiers Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">android-arm;android-arm64;android-x64</RuntimeIdentifiers>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <TargetSdkVersion>36</TargetSdkVersion>
     <AndroidUseLatestPlatformSdk>false</AndroidUseLatestPlatformSdk>
@@ -80,7 +82,14 @@
     <AndroidKeyStore>false</AndroidKeyStore>
     <RunAOTCompilation>false</RunAOTCompilation>
     <PublishTrimmed>true</PublishTrimmed>
+    <!-- R8 reduce y ofusca el DEX (aviso de Play del 2026-12-10: >10 MB sin optimizar). Las clases
+         puente de .NET (crc64...) se conservan solas; lo que haga falta por reflexion va en
+         Platforms\Android\proguard.cfg. -->
+    <AndroidLinkTool>r8</AndroidLinkTool>
   </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
+  </ItemGroup>
 
   <!--
     Ensamblados embebidos en cualquier despliegue, Debug y Release (constitucion A.7).
